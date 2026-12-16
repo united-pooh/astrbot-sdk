@@ -140,8 +140,9 @@ def _command_params_schema(registration: HandlerRegistration) -> list[dict[str, 
 # the handler runs up to its first suspension right away instead of waiting
 # one more trip through a busy event loop's ready queue. Only these internal
 # tasks are eager; tasks created by plugin code keep the default semantics.
-# ASTRBOT_SDK_EAGER_INVOKE=0 restores plain create_task.
-_EAGER_INVOKE = os.environ.get("ASTRBOT_SDK_EAGER_INVOKE", "1").strip() != "0"
+# Off by default: it cost 24% throughput on the CI Windows runner (opt-in:
+# ASTRBOT_SDK_EAGER_INVOKE=1).
+_EAGER_INVOKE = os.environ.get("ASTRBOT_SDK_EAGER_INVOKE", "0").strip() == "1"
 
 
 def _start_invocation(coro: Any) -> asyncio.Task[None]:
