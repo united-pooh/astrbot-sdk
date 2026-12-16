@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -11,6 +12,71 @@ from ..protocol_registry import JSONValue
 
 PROTOCOL_VERSION = 1
 MAX_FRAME_BYTES = 8 * 1024 * 1024
+
+# Optional speedup (pip install "astrbot-sdk[speedups]"); ASTRBOT_SDK_ORJSON=0
+# disables it. Frames stay byte-compatible JSON Lines either way: orjson is
+# only used where it accepts or produces exactly what the stdlib codec does,
+# and every other case falls back to the stdlib codec.
+try:
+    import orjson as _orjson
+except ImportError:  # pragma: no cover - depends on the environment
+    _orjson = None
+if os.environ.get("ASTRBOT_SDK_ORJSON", "1").strip() == "0":
+    _orjson = None
+
+_JSON_ENCODER = json.JSONEncoder(
+    ensure_ascii=False,
+    separators=(",", ":"),
+    allow_nan=False,
+)
+_ORJSON_OPTIONS = (
+    _orjson.OPT_PASSTHROUGH_DATACLASS
+    | _orjson.OPT_PASSTHROUGH_DATETIME
+    | _orjson.OPT_PASSTHROUGH_SUBCLASS
+    if _orjson is not None
+    else 0
+)
+
+
+def _orjson_default(value: Any) -> Any:
+    # Types the stdlib encoder treats differently go through the stdlib path.
+    raise TypeError
+
+
+def _dumps(data: Any) -> bytes:
+    if _orjson is not None:
+        try:
+            encoded = _orjson.dumps(
+                data, default=_orjson_default, option=_ORJSON_OPTIONS
+            )
+        except TypeError:  # orjson.JSONEncodeError is a TypeError
+            pass
+        else:
+            # orjson writes NaN and Infinity as null where the stdlib encoder
+            # (allow_nan=False) rejects them, so only null-free output skips
+            # the stdlib check.
+            if b"null" not in encoded:
+                return encoded
+    return _JSON_ENCODER.encode(data).encode("utf-8")
+
+
+# orjson silently turns integers beyond 64 bits into floats, where the stdlib
+# keeps them exact. Any run of 19+ digits therefore takes the stdlib path.
+_LONG_DIGIT_RUN = b"0" * 19
+_DIGITS_TO_ZERO = bytes.maketrans(b"123456789", b"000000000")
+
+
+def _loads(data: bytes | str) -> Any:
+    if (
+        _orjson is not None
+        and type(data) is bytes
+        and _LONG_DIGIT_RUN not in data.translate(_DIGITS_TO_ZERO)
+    ):
+        try:
+            return _orjson.loads(data)
+        except ValueError:  # orjson.JSONDecodeError is a ValueError
+            pass  # the stdlib parser decides, with its own errors
+    return json.loads(data)
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,15 +193,7 @@ def encode_frame(frame: ProtocolFrame) -> bytes:
         data["event_extra"] = frame.event_extra
 
     try:
-        encoded = (
-            json.dumps(
-                data,
-                ensure_ascii=False,
-                separators=(",", ":"),
-                allow_nan=False,
-            ).encode("utf-8")
-            + b"\n"
-        )
+        encoded = _dumps(data) + b"\n"
     except (TypeError, ValueError) as exc:
         raise InvalidRequest(f"protocol frame is not JSON serializable: {exc}") from exc
     if len(encoded) > MAX_FRAME_BYTES:
@@ -158,7 +216,7 @@ def decode_frame(data: bytes | str) -> ProtocolFrame:
     if len(data) > MAX_FRAME_BYTES:
         raise InvalidRequest("protocol frame exceeds the size limit")
     try:
-        payload = json.loads(data)
+        payload = _loads(data)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise InvalidRequest(f"invalid protocol JSON: {exc}") from exc
     if not isinstance(payload, dict):

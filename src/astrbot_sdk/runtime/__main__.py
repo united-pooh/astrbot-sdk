@@ -3,10 +3,28 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
 
 from .stdio_server import serve_stdio_plugin
 from .ws_runner import RUNNER_TOKEN_ENV, serve_ws_plugin
+
+
+def _run(main: Coroutine[Any, Any, None]) -> None:
+    """Run the Runner, on uvloop when it is installed (never on Windows).
+
+    ASTRBOT_SDK_UVLOOP=0 forces the stdlib event loop.
+    """
+    if os.name != "nt" and os.environ.get("ASTRBOT_SDK_UVLOOP", "1").strip() != "0":
+        try:
+            import uvloop
+        except ImportError:
+            pass
+        else:
+            asyncio.run(main, loop_factory=uvloop.new_event_loop)
+            return
+    asyncio.run(main)
 
 
 def main() -> None:
@@ -26,9 +44,9 @@ def main() -> None:
     parser.add_argument("--plugin-root", type=Path, required=True)
     args = parser.parse_args()
     if args.stdio:
-        asyncio.run(serve_stdio_plugin(args.plugin_root))
+        _run(serve_stdio_plugin(args.plugin_root))
         return
-    asyncio.run(
+    _run(
         serve_ws_plugin(
             args.plugin_root,
             args.ws,

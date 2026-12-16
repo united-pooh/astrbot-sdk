@@ -1,0 +1,15 @@
+schema_version: 2
+
+name: astrbot_plugin_ipc_bench
+display_name: IPC bench
+desc: Benchmark plugin for the stdio IPC path
+author: AstrBot
+version: 1.0.0
+
+runtime:
+  api: sdk
+  entrypoint: main:BenchPlugin
+
+capabilities:
+  required:
+    - id: llm.generate
