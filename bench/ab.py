@@ -95,7 +95,7 @@ def setup(args: argparse.Namespace) -> None:
         if name == "base":
             sh("uv", "pip", "install", "--python", py, base_src, *test_deps)
         else:
-            sh("uv", "pip", "install", "--python", py, f"{REPO}[speedups,test]")
+            sh("uv", "pip", "install", "--python", py, "-e", f"{REPO}[speedups,test]")
         sp = site_packages(py)
         shutil.copy(HERE / "astrbot_perftrace.py", sp / "astrbot_perftrace.py")
         (sp / "zzz_astrbot_perftrace.pth").write_text(
