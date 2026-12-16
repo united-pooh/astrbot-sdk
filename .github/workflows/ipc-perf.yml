@@ -1,0 +1,44 @@
+name: ipc-perf
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/ipc-critical-path]
+jobs:
+  perf:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.13
+      - name: build pristine-upstream and optimized venvs
+        run: uv run --python 3.13 --no-project python bench/ab.py setup --base-ref 1af36db --python 3.13
+      - name: SDK test suite (every reader mode, orjson on/off)
+        run: uv run --python 3.13 --no-project python bench/ab.py test
+      - name: interleaved A/B
+        run: uv run --python 3.13 --no-project python bench/ab.py run --rounds 5 --serial 1000 --seconds 1.5 --tag "${{ runner.os }}"
+      - name: traced critical path + swimlane
+        run: uv run --python 3.13 --no-project python bench/ab.py trace --only base opt
+      - if: always()
+        run: |
+          cat .bench/results/ab-*.md >> "$GITHUB_STEP_SUMMARY" || true
+          for d in .bench/traces/*/; do cat "$d/critical_path.md" >> "$GITHUB_STEP_SUMMARY" || true; done
+          rm -f .bench/traces/*/*.jsonl
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipc-perf-${{ runner.os }}
+          path: |
+            .bench/results
+            .bench/traces

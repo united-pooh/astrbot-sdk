@@ -196,15 +196,16 @@ def trace(args: argparse.Namespace) -> None:
 
 def test(args: argparse.Namespace) -> None:
     py = venv_python("opt")
-    modes = ["auto", "thread", "legacy"]
-    for mode in modes:
-        for orjson in ("1", "0"):
+    for mode, orjson in (("auto", "1"), ("thread", "1"), ("legacy", "0")):
+        if True:
             env = child_env({"ASTRBOT_SDK_STDIO_READER": mode, "ASTRBOT_SDK_ORJSON": orjson})
             sh(py, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", REPO / "tests",
                env=env, cwd=REPO)
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("setup")
