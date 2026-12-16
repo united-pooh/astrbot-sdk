@@ -136,6 +136,19 @@ def _command_params_schema(registration: HandlerRegistration) -> list[dict[str, 
     return schema
 
 
+# Start SDK invocation tasks eagerly (Python 3.12+ Task(eager_start=True)):
+# the handler runs up to its first suspension right away instead of waiting
+# one more trip through a busy event loop's ready queue. Only these internal
+# tasks are eager; tasks created by plugin code keep the default semantics.
+# ASTRBOT_SDK_EAGER_INVOKE=0 restores plain create_task.
+_EAGER_INVOKE = os.environ.get("ASTRBOT_SDK_EAGER_INVOKE", "1").strip() != "0"
+
+
+def _start_invocation(coro: Any) -> asyncio.Task[None]:
+    if _EAGER_INVOKE:
+        return asyncio.Task(coro, loop=asyncio.get_running_loop(), eager_start=True)
+    return asyncio.create_task(coro)
+
 class StdioPluginServer:
     """Serve one SDK plugin over newline-delimited stdio frames."""
 
@@ -227,12 +240,15 @@ class StdioPluginServer:
                         if frame.id in self._invocations:
                             raise InvalidRequest(f"duplicate invocation id: {frame.id}")
                         acknowledgements: asyncio.Queue[int] = asyncio.Queue()
-                        task = asyncio.create_task(
+                        task = _start_invocation(
                             self._run_stream_invocation(frame, acknowledgements)
                             if any(key in frame.params for key in ("web", "views"))
                             else self._run_invocation(frame, acknowledgements)
                         )
-                        self._invocations[frame.id] = (task, acknowledgements)
+                        # An eagerly started invocation that already finished
+                        # has unregistered itself; only live ones are tracked.
+                        if not task.done():
+                            self._invocations[frame.id] = (task, acknowledgements)
                     elif await self._peer.receive(frame):
                         continue
                     elif isinstance(frame, AckFrame):

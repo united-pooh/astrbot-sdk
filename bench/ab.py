@@ -36,6 +36,7 @@ VARIANTS: list[tuple[str, str, dict[str, str]]] = [
     ("reader", "opt", {"ASTRBOT_SDK_ORJSON": "0", "ASTRBOT_SDK_UVLOOP": "0"}),
     ("orjson", "opt", {"ASTRBOT_SDK_STDIO_READER": "legacy", "ASTRBOT_SDK_UVLOOP": "0"}),
     ("opt", "opt", {"ASTRBOT_SDK_UVLOOP": "0"}),
+    ("opt-noeager", "opt", {"ASTRBOT_SDK_UVLOOP": "0", "ASTRBOT_SDK_EAGER_INVOKE": "0"}),
 ]
 if not IS_WIN:
     VARIANTS += [
@@ -196,9 +197,10 @@ def trace(args: argparse.Namespace) -> None:
 
 def test(args: argparse.Namespace) -> None:
     py = venv_python("opt")
-    for mode, orjson in (("auto", "1"), ("thread", "1"), ("legacy", "0")):
+    for mode, orjson, eager in (("auto", "1", "1"), ("thread", "1", "0"), ("legacy", "0", "0")):
         if True:
-            env = child_env({"ASTRBOT_SDK_STDIO_READER": mode, "ASTRBOT_SDK_ORJSON": orjson})
+            env = child_env({"ASTRBOT_SDK_STDIO_READER": mode, "ASTRBOT_SDK_ORJSON": orjson,
+                             "ASTRBOT_SDK_EAGER_INVOKE": eager})
             sh(py, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", REPO / "tests",
                env=env, cwd=REPO)
 

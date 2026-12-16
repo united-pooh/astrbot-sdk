@@ -37,6 +37,12 @@ RUNNER_ENV_KEYS = (
     "no_proxy",
     "SSL_CERT_FILE",
     "REQUESTS_CA_BUNDLE",
+    # SDK IPC tuning knobs (no secrets), so the Host can switch them for its
+    # Runners: see runtime/transport.py, protocol/frames.py, runtime/__main__.py
+    "ASTRBOT_SDK_STDIO_READER",
+    "ASTRBOT_SDK_ORJSON",
+    "ASTRBOT_SDK_UVLOOP",
+    "ASTRBOT_SDK_EAGER_INVOKE",
 )
 
 
